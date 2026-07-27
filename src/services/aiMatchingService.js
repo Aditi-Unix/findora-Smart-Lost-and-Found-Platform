@@ -5,7 +5,7 @@ const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
 });
 
-// Wait helper
+// Delay helper
 const sleep = (ms) => {
   return new Promise((resolve) => setTimeout(resolve, ms));
 };
@@ -37,7 +37,6 @@ Return ONLY valid JSON:
 semanticScore must be between 0 and 100.
 `;
 
-  // Total 3 attempts
   const maxAttempts = 3;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -63,53 +62,93 @@ semanticScore must be between 0 and 100.
         Math.min(100, Number(analysis.semanticScore))
       );
 
-      console.log(`AI Matching successful. Score: ${semanticScore}`);
+      console.log(
+        `AI Matching successful. Score: ${semanticScore}`
+      );
 
       return {
         semanticScore,
         reason: analysis.reason,
       };
+
     } catch (error) {
       console.error(
         `AI Matching attempt ${attempt} failed:`,
         error.message
       );
 
-      // Detect temporary Gemini errors
-      const isTemporaryError =
-        error.status === 503 ||
+      // ---------------------------
+      // 429 - Quota / Rate Limit
+      // ---------------------------
+
+      const isQuotaError =
         error.status === 429 ||
+        error.message?.includes("429") ||
+        error.message?.includes("RESOURCE_EXHAUSTED") ||
+        error.message?.includes("quota");
+
+      if (isQuotaError) {
+        console.error(
+          "Gemini quota/rate limit reached. Skipping retries."
+        );
+
+        return {
+          semanticScore: 0,
+          reason: "AI analysis temporarily unavailable due to API quota",
+        };
+      }
+
+      // ---------------------------
+      // 503 - Temporary overload
+      // ---------------------------
+
+      const isServiceUnavailable =
+        error.status === 503 ||
         error.message?.includes("503") ||
         error.message?.includes("UNAVAILABLE") ||
-        error.message?.includes("high demand") ||
-        error.message?.includes("429");
+        error.message?.includes("high demand");
 
-      // Don't retry non-temporary errors
-      if (!isTemporaryError) {
-        console.error("Non-retryable Gemini error.");
+      if (isServiceUnavailable) {
+        // Last attempt
+        if (attempt === maxAttempts) {
+          console.error(
+            "Gemini unavailable after all retry attempts."
+          );
 
-        return {
-          semanticScore: 0,
-          reason: "AI analysis unavailable",
-        };
+          return {
+            semanticScore: 0,
+            reason: "AI analysis temporarily unavailable",
+          };
+        }
+
+        // Exponential backoff
+        // Attempt 1 → wait 2 seconds
+        // Attempt 2 → wait 4 seconds
+        const delay = 2000 * Math.pow(2, attempt - 1);
+
+        console.log(
+          `Gemini temporarily unavailable. Retrying in ${
+            delay / 1000
+          } seconds...`
+        );
+
+        await sleep(delay);
+
+        continue;
       }
 
-      // Last attempt failed
-      if (attempt === maxAttempts) {
-        console.error("Gemini unavailable after all retry attempts.");
+      // ---------------------------
+      // Other errors
+      // ---------------------------
 
-        return {
-          semanticScore: 0,
-          reason: "AI analysis temporarily unavailable",
-        };
-      }
+      console.error(
+        "Non-retryable Gemini error. Using fallback."
+      );
 
-      // 2 sec after attempt 1, 4 sec after attempt 2
-      const delay = 2000 * Math.pow(2, attempt - 1);
-
-      console.log(`Retrying Gemini in ${delay / 1000} seconds...`);
-
-      await sleep(delay);
+      return {
+        semanticScore: 0,
+        reason: "AI analysis unavailable",
+      };
     }
   }
 
