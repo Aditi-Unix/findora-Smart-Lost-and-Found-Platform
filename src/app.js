@@ -19,7 +19,6 @@ app.use("/api/claims", claimRoutes);
 app.get("/", (req, res) => {
   res.status(200).json({
     message: "FindOra API is running",
-    status: "success",
   });
 });
 module.exports = app;
