@@ -44,7 +44,7 @@ semanticScore must be between 0 and 100.
       console.log(`AI Matching attempt ${attempt}/${maxAttempts}`);
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.5-flash",
+      model: "gemini-3.1-flash-lite",
         contents: prompt,
       });
 
